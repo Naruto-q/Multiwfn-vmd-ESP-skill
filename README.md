@@ -1,4 +1,4 @@
-# multiwfn-esp-vmd
+# Multiwfn-esp-vmd
 
 Generate molecular-surface electrostatic potential (ESP) maps, annotate surface extrema, and compute surface-area distributions over ESP intervals from wavefunction files (`.fch/.fchk/.molden/.wfn/.wfx`) using Multiwfn + VMD + Tachyon.
 
