@@ -78,6 +78,46 @@ Common options:
 - `--color-range LOW HIGH`: fixes the color range; use the same range when comparing molecules.
 - `--spacing VALUE`: surface grid spacing, default 0.15 Bohr; smaller is usually more accurate but slower.
 - `--resolution 2000x1500 --render-threads 4`: default output specification; change the default 4-thread rendering only when the user explicitly asks.
+- `--engine auto|direct|bat`: how Multiwfn is invoked. `auto` uses a generated `.bat` on Windows and direct stdin redirection elsewhere; `direct` always uses stdin; `bat` always generates a `.bat` (Windows only).
+
+## Windows support
+
+The workflow runs natively on Windows. The platform defaults are:
+
+| Role | Linux | Windows |
+|---|---|---|
+| Multiwfn | `Multiwfn` | `Multiwfn.exe` |
+| VMD | `vmd` wrapper | `vmd.exe`, `vmdconsole.bat`, or `vmd.bat` |
+| Tachyon | `tachyon_LINUXAMD64` | `tachyon_WIN32.exe` (or `tachyon_WIN32_SSE2.exe`) |
+
+`--multiwfn`, `--vmd`, and `--tachyon` accept either an executable or an installation directory; a directory is searched for the platform defaults. When `--tachyon` is omitted, the script also checks next to VMD (`tachyon_WIN32.exe` on Windows, `../lib/vmd/tachyon_LINUXAMD64` for Conda-style wrappers on Linux).
+
+With `--engine auto` on Windows, each Multiwfn step writes a small `.bat` file modelled on the `examples/drawESP` scripts (`ESPiso.bat`, `ESPiso_eV.bat`, `ESPpt.bat`, `ESPext.bat`):
+
+```bat
+@echo off
+setlocal
+cd /d "%~dp0"
+"C:\path\to\Multiwfn.exe" "1.fchk" -ESPrhoiso 0.001 < "ESPiso_auto.txt"
+exit /b 0
+```
+
+The script runs it as `cmd /c ESPiso_auto.bat`. Consequences:
+
+- Paths with spaces work because every executable and file argument is quoted; `%` in paths is escaped as `%%`.
+- Input decks are written with CRLF line endings on Windows.
+- `exit /b 0` normalizes Multiwfn's exit status, because some versions return non-zero when they reach EOF after writing the files. The workflow still checks the expected cube/PDB/log outputs and fails with a concrete message if they are missing.
+- `--engine direct` uses Python's stdin redirection and is useful for troubleshooting; `--engine bat` is rejected on non-Windows platforms.
+
+VMD is called as `vmd.exe -dispdev text -e render.tcl` (or through `vmdconsole.bat`/`vmd.bat` if that is what you pass). Tachyon receives the same `-format BMP -res W H -numthreads N -aasamples 24` arguments as on Linux. A GUI-subsystem `vmd.exe` may write little to the redirected log, so the generated `.dat` scene file is the authoritative success signal. `compose_panel.py` imports the same resolver and batch wrapper and therefore uses the Windows defaults too.
+
+Windows support is covered by unit tests that do not require Windows:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+They exercise executable-name selection, directory resolution, `.bat` content and quoting, `cmd /c` wrapping, CRLF decks, and the direct/batch dispatch.
 
 ## Outputs and verification
 
@@ -87,7 +127,8 @@ Depending on the selected features, the following are generated:
 
 - `NAME_ESP_STYLE.tif`: unannotated VMD render (TIFF, 300 ppi).
 - `NAME_ESP_STYLE_vmd_labels.tif`: in-scene VMD annotation version.
-- `NAME_ESP_STYLE_post_labels.tif`: post-annotated version.
+- `NAME_ESP_STYLE_post_labels.tif`: post-annotated version with all extrema.
+- `NAME_ESP_STYLE_post_labels_global.tif`: post-annotated version with only the global maximum and minimum (`--label-scope global` or `both`).
 - `NAME_ESP_extrema.csv`: extremum type, index, global flag, three units, and coordinates.
 - `NAME_ESP_area_distribution.csv`: interval start/end, center, area (Å²), percentage, and unit.
 - `NAME_ESP_area_distribution.tif`: area histogram (TIFF, 300 ppi).

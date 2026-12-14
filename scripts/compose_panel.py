@@ -19,6 +19,9 @@ python scripts/compose_panel.py --work-dir RESULT_DIR/work --output RESULT_DIR/N
     --vmin -45 --vmax 45 --tick-step 15 \
     --vmd /path/to/vmd --tachyon /path/to/tachyon_LINUXAMD64
 
+On Windows the defaults are vmd.exe (or vmdconsole.bat/vmd.bat) and
+tachyon_WIN32.exe; Tachyon is also found automatically next to VMD.
+
 Typical flow
 ------------
 1. Run esp_workflow.py with --style iso2 --unit kcal/mol --extrema (only to obtain the
@@ -38,6 +41,9 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageChops
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from esp_workflow import resolve_executable, wrap_batch_command
 
 IMAGE_DPI = 300
 IMAGE_COMPRESSION = "tiff_lzw"
@@ -63,8 +69,8 @@ def main() -> int:
     p.add_argument("--resolution", default="2400x1800", help="molecule render resolution, WxH")
     p.add_argument("--aasamples", type=int, default=24)
     p.add_argument("--pad", type=int, default=75, help="white margin kept around the molecule crop (px)")
-    p.add_argument("--vmd", default="vmd")
-    p.add_argument("--tachyon", default="tachyon_LINUXAMD64")
+    p.add_argument("--vmd", default=None)
+    p.add_argument("--tachyon", default=None)
     p.add_argument("--title", default="ESP (kcal/mol)")
     p.add_argument("--colorbar-style", choices=("classic", "borderless"), default="classic",
                    help="classic: framed axis with ticks; borderless: no frame/ticks, end values only (无边框刻度轴)")
@@ -72,6 +78,8 @@ def main() -> int:
     args = p.parse_args()
 
     work = args.work_dir.resolve()
+    vmd = resolve_executable(args.vmd, "vmd")
+    tachyon = resolve_executable(args.tachyon, "tachyon", search_from=vmd)
     base = (work / "render.tcl").read_text()
     w, h = (int(v) for v in args.resolution.lower().split("x"))
     vmin, vmax = args.vmin, args.vmax
@@ -80,14 +88,14 @@ def main() -> int:
     scene, bmp, tcl_name = "vmdscene_panel.dat", "panel.bmp", "render_panel.tcl"
     (work / tcl_name).write_text(build_tcl(base, vmin, vmax, args.scale, scene))
 
-    subprocess.run([args.vmd, "-dispdev", "text", "-e", tcl_name], cwd=work,
+    subprocess.run(wrap_batch_command([vmd, "-dispdev", "text", "-e", tcl_name]), cwd=work,
                    stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     if not (work / scene).is_file():
         print("VMD did not create the scene file", file=sys.stderr)
         return 1
-    subprocess.run([args.tachyon, scene, "-format", "BMP", "-o", bmp,
-                    "-res", str(w), str(h), "-numthreads", str(args.threads),
-                    "-aasamples", str(args.aasamples)],
+    subprocess.run(wrap_batch_command([tachyon, scene, "-format", "BMP", "-o", bmp,
+                                       "-res", str(w), str(h), "-numthreads", str(args.threads),
+                                       "-aasamples", str(args.aasamples)]),
                    cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
 
     im = Image.open(work / bmp).convert("RGB")

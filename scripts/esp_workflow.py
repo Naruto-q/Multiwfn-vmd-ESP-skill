@@ -27,6 +27,21 @@ IMAGE_DPI = 300
 IMAGE_COMPRESSION = "tiff_lzw"
 DPI_TAG = (IMAGE_DPI, IMAGE_DPI)
 
+# Windows uses different executable names and needs batch files for stdin redirection.
+IS_WINDOWS = os.name == "nt"
+
+
+def executable_names(kind: str) -> tuple[str, ...]:
+    """Return platform-specific executable names in preference order."""
+    if kind == "multiwfn":
+        return ("Multiwfn.exe", "Multiwfn") if IS_WINDOWS else ("Multiwfn", "Multiwfn.exe")
+    if kind == "vmd":
+        return ("vmd.exe", "vmdconsole.bat", "vmd.bat", "vmd") if IS_WINDOWS else ("vmd",)
+    if kind == "tachyon":
+        return (("tachyon_WIN32.exe", "tachyon_WIN32_SSE2.exe", "tachyon.exe")
+                if IS_WINDOWS else ("tachyon_LINUXAMD64", "tachyon"))
+    raise ValueError(f"Unknown executable kind: {kind}")
+
 
 def save_image(image, path: Path) -> None:
     """Write a PIL image as a 300 ppi LZW-compressed TIFF."""
@@ -78,22 +93,77 @@ def auto_histogram_range(extrema: list[dict], unit: str, bins: int) -> tuple[flo
     return clean_number(lower), clean_number(upper), actual_bins, clean_number(step)
 
 
-def resolve_executable(value: str | None, name: str) -> str:
+def _is_executable_file(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    # Windows has no executable bit; PATHEXT decides what the shell can run.
+    return True if IS_WINDOWS else os.access(path, os.X_OK)
+
+
+def _candidate_paths(raw: Path) -> list[Path]:
+    """Expand a Windows path without a suffix to the usual executable suffixes."""
+    if not IS_WINDOWS or raw.suffix:
+        return [raw]
+    suffixes = (".exe", ".bat", ".cmd", ".com")
+    return [raw.with_name(raw.name + suffix) for suffix in suffixes] + [raw]
+
+
+def _tachyon_siblings(vmd: str) -> list[Path]:
+    """Look for Tachyon next to VMD (Windows) or in VMD's lib/vmd (Linux wrappers)."""
+    vmd_path = Path(vmd).expanduser().resolve()
+    roots = [
+        vmd_path.parent,
+        vmd_path.parent.parent / "lib" / "vmd",
+        vmd_path.parent / "lib" / "vmd",
+    ]
+    seen: set[Path] = set()
+    candidates: list[Path] = []
+    for root in roots:
+        for name in executable_names("tachyon"):
+            candidate = root / name
+            if candidate not in seen:
+                seen.add(candidate)
+                candidates.append(candidate)
+    return candidates
+
+
+def resolve_executable(value: str | None, kind: str, search_from: str | None = None) -> str:
+    names = executable_names(kind)
     if value:
-        path = Path(value).expanduser()
-        if path.is_file() and os.access(path, os.X_OK):
-            return str(path.resolve())
+        raw = Path(value).expanduser()
+        candidates = [raw / name for name in names] if raw.is_dir() else _candidate_paths(raw)
+        for candidate in candidates:
+            if _is_executable_file(candidate):
+                return str(candidate.resolve())
         found = shutil.which(value)
         if found:
             return found
-        fail(f"Executable not found or not executable: {value}")
-    found = shutil.which(name)
-    if not found:
-        fail(f"{name} was not found in PATH; pass --{name.lower()} explicitly")
-    return found
+        if IS_WINDOWS and not Path(value).suffix:
+            for suffix in (".exe", ".bat", ".cmd", ".com"):
+                found = shutil.which(value + suffix)
+                if found:
+                    return found
+        fail(f"Executable not found or not executable: {value} (expected {', '.join(names)})")
+    for name in names:
+        found = shutil.which(name)
+        if found:
+            return found
+    if kind == "tachyon" and search_from:
+        for candidate in _tachyon_siblings(search_from):
+            if candidate.is_file():
+                return str(candidate.resolve())
+    fail(f"{names[0]} was not found in PATH; pass --{kind} explicitly")
+
+
+def wrap_batch_command(cmd: list[str]) -> list[str]:
+    """Run .bat/.cmd files through cmd.exe on Windows."""
+    if IS_WINDOWS and cmd and Path(cmd[0]).suffix.lower() in (".bat", ".cmd"):
+        return ["cmd", "/c", *cmd]
+    return cmd
 
 
 def run_command(cmd: list[str], cwd: Path, log_name: str, stdin_path: Path | None = None) -> None:
+    cmd = wrap_batch_command(cmd)
     env = os.environ.copy()
     env.setdefault("OMP_STACKSIZE", "256M")
     with (cwd / log_name).open("w", encoding="utf-8") as log:
@@ -109,10 +179,46 @@ def run_command(cmd: list[str], cwd: Path, log_name: str, stdin_path: Path | Non
 
 
 def write_deck(path: Path, lines: list[str]) -> None:
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # Multiwfn on Windows is happiest with native CRLF input decks.
+    newline = "\r\n" if IS_WINDOWS else "\n"
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        handle.write(newline.join(lines) + newline)
 
 
-def calculate_isosurface(work: Path, multiwfn: str, unit: str) -> None:
+def _bat_quote(value: str | Path) -> str:
+    return '"' + str(value).replace("%", "%%") + '"'
+
+
+def write_multiwfn_bat(path: Path, multiwfn: str, input_name: str, deck_name: str,
+                       extra_args: list[str] | None = None) -> None:
+    """Write a small Windows batch file modelled on Multiwfn's drawESP examples."""
+    arguments = " ".join([_bat_quote(input_name), *(extra_args or [])])
+    lines = [
+        "@echo off",
+        "setlocal",
+        'cd /d "%~dp0"',
+        f"{_bat_quote(multiwfn)} {arguments} < {_bat_quote(deck_name)}",
+        "exit /b 0",
+    ]
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        handle.write("\r\n".join(lines) + "\r\n")
+
+
+def run_multiwfn(work: Path, multiwfn: str, input_name: str, deck_name: str,
+                 log_name: str, engine: str = "auto", extra_args: list[str] | None = None) -> None:
+    """Invoke Multiwfn directly with a stdin deck, or through a generated .bat file."""
+    extra_args = list(extra_args or [])
+    use_bat = engine == "bat" or (engine == "auto" and IS_WINDOWS)
+    if use_bat:
+        bat_name = Path(deck_name).with_suffix(".bat")
+        write_multiwfn_bat(work / bat_name, multiwfn, input_name, deck_name, extra_args)
+        run_command(["cmd", "/c", str(bat_name)], work, log_name)
+    else:
+        run_command([multiwfn, input_name, *extra_args], work, log_name, work / deck_name)
+
+
+def calculate_isosurface(work: Path, multiwfn: str, unit: str, input_name: str,
+                         engine: str = "auto") -> None:
     if unit == "au":
         # ESPiso.txt, with graceful exits after the two grid-data exports.
         deck = ["5", "1", "3", "2", "0", "5", "12", "1", "2", "0", "q"]
@@ -124,19 +230,21 @@ def calculate_isosurface(work: Path, multiwfn: str, unit: str) -> None:
         ]
     deck_path = work / "ESPiso_auto.txt"
     write_deck(deck_path, deck)
-    run_command([multiwfn, "1.fchk", "-ESPrhoiso", "0.001"], work, "ESPiso.log", deck_path)
+    run_multiwfn(work, multiwfn, input_name, deck_path.name, "ESPiso.log", engine,
+                 extra_args=["-ESPrhoiso", "0.001"])
     for source, target in (("density.cub", "density1.cub"), ("totesp.cub", "ESP1.cub")):
         if not (work / source).is_file() or (work / source).stat().st_size == 0:
             fail(f"Multiwfn did not produce {source}; inspect {work / 'ESPiso.log'}")
         os.replace(work / source, work / target)
 
 
-def calculate_surface(work: Path, multiwfn: str, spacing: float) -> None:
+def calculate_surface(work: Path, multiwfn: str, spacing: float, input_name: str,
+                      engine: str = "auto") -> None:
     # ESPpt.txt plus ESPext.txt; two -1 commands leave surface post-processing.
     deck = ["12", "3", str(spacing), "0", "5", "mol1.pdb", "6", "2", "-1", "-1", "q"]
     deck_path = work / "ESPext_auto.txt"
     write_deck(deck_path, deck)
-    run_command([multiwfn, "1.fchk"], work, "ESPext.log", deck_path)
+    run_multiwfn(work, multiwfn, input_name, deck_path.name, "ESPext.log", engine)
     if not (work / "vtx.pdb").is_file():
         fail("vtx.pdb was not produced")
     os.replace(work / "vtx.pdb", work / "vtx1.pdb")
@@ -183,14 +291,15 @@ def parse_extrema(log_path: Path) -> tuple[list[dict], dict]:
 
 
 def calculate_area(work: Path, multiwfn: str, spacing: float, unit: str,
-                   lower: float, upper: float, bins: int) -> list[dict]:
+                   lower: float, upper: float, bins: int, input_name: str,
+                   engine: str = "auto") -> list[dict]:
     deck = [
         "12", "3", str(spacing), "0", "9", "all", f"{lower},{upper}", str(bins),
         str(UNITS[unit]["code"]), "-1", "-1", "q",
     ]
     deck_path = work / "ESParea_auto.txt"
     write_deck(deck_path, deck)
-    run_command([multiwfn, "1.fchk"], work, "ESParea.log", deck_path)
+    run_multiwfn(work, multiwfn, input_name, deck_path.name, "ESParea.log", engine)
     rows: list[dict] = []
     in_table = False
     sum_area = None
@@ -737,9 +846,15 @@ def main() -> None:
     parser.add_argument("--multiwfn")
     parser.add_argument("--vmd")
     parser.add_argument("--tachyon")
+    parser.add_argument("--engine", choices=("auto", "direct", "bat"), default="auto",
+                        help="How to invoke Multiwfn: auto (generated .bat on Windows, direct stdin elsewhere), "
+                             "direct (stdin redirection), or bat (always generate and run a .bat file)")
     parser.add_argument("--render-threads", type=int, default=4)
     parser.add_argument("--resolution", type=parse_resolution, default=(2000, 1500))
     args = parser.parse_args()
+
+    if args.engine == "bat" and not IS_WINDOWS:
+        fail("--engine bat requires Windows; use --engine direct or auto on this platform")
 
     source = args.input.expanduser().resolve()
     if not source.is_file():
@@ -763,10 +878,12 @@ def main() -> None:
     work = output / "work"
     work.mkdir(parents=True)
 
-    multiwfn = resolve_executable(args.multiwfn, "Multiwfn")
+    multiwfn = resolve_executable(args.multiwfn, "multiwfn")
     vmd = resolve_executable(args.vmd, "vmd")
-    tachyon = resolve_executable(args.tachyon, "tachyon_LINUXAMD64")
-    shutil.copy2(source, work / "1.fchk")
+    tachyon = resolve_executable(args.tachyon, "tachyon", search_from=vmd)
+    # Keep the original suffix so Multiwfn can read .fch, .fchk, .molden, .wfn, and .wfx alike.
+    input_name = "1" + (source.suffix.lower() or ".fchk")
+    shutil.copy2(source, work / input_name)
     (work / "input_name.txt").write_text(source.name, encoding="utf-8")
     settings = Path(multiwfn).parent / "settings.ini"
     if settings.is_file():
@@ -775,9 +892,9 @@ def main() -> None:
     extrema: list[dict] = []
     summary: dict = {}
     if args.style in ("iso", "iso2"):
-        calculate_isosurface(work, multiwfn, args.unit)
+        calculate_isosurface(work, multiwfn, args.unit, input_name, args.engine)
     if need_surface:
-        calculate_surface(work, multiwfn, args.spacing)
+        calculate_surface(work, multiwfn, args.spacing, input_name, args.engine)
         extrema, summary = parse_extrema(work / "ESPext.log")
         save_extrema_csv(output / f"{source.stem}_ESP_extrema.csv", extrema)
 
@@ -830,7 +947,8 @@ def main() -> None:
     if args.extrema or args.annotate or args.post_annotate:
         outputs.append(output / f"{source.stem}_ESP_extrema.csv")
     if args.histogram:
-        rows = calculate_area(work, multiwfn, args.spacing, args.unit, hist_low, hist_high, hist_bins)
+        rows = calculate_area(work, multiwfn, args.spacing, args.unit, hist_low, hist_high,
+                              hist_bins, input_name, args.engine)
         area_csv = output / f"{source.stem}_ESP_area_distribution.csv"
         area_image = output / f"{source.stem}_ESP_area_distribution{IMAGE_EXT}"
         save_area_csv(area_csv, rows)
@@ -855,6 +973,7 @@ def main() -> None:
     manifest = {
         "input": str(source), "style": args.style, "view": args.view, "surface_rho_au": 0.001,
         "surface_spacing_bohr": args.spacing, "unit": UNITS[args.unit]["label"],
+        "engine": args.engine, "platform": "windows" if IS_WINDOWS else "posix",
         "image_format": IMAGE_FORMAT, "image_dpi": IMAGE_DPI, "image_compression": IMAGE_COMPRESSION,
         "color_range": [color_low, color_high], "colorbar_style": args.colorbar_style,
         "render_threads": args.render_threads,
