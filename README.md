@@ -1,23 +1,23 @@
 # multiwfn-esp-vmd
 
-用 Multiwfn + VMD + Tachyon 从波函数文件（`.fch/.fchk/.molden/.wfn/.wfx`）自动绘制分子表面静电势（ESP）图、标注表面极值点、统计各 ESP 区间的表面积分布。
+Generate molecular-surface electrostatic potential (ESP) maps, annotate surface extrema, and compute surface-area distributions over ESP intervals from wavefunction files (`.fch/.fchk/.molden/.wfn/.wfx`) using Multiwfn + VMD + Tachyon.
 
-## 内容
+## Contents
 
-- `SKILL.md`：技能说明、用户约定、出图风格与交付物清单
-- `references/workflow.md`：流程细节、脚本对应关系、版本兼容与故障定位
-- `scripts/esp_workflow.py`：主流程（Multiwfn 表面/极值分析 → cube → VMD → Tachyon → 后期标注 → 柱状图 → 汇总）
-- `scripts/compose_panel.py`：无标注面板图重渲 + 后期合成独立 BWR 色条
-- `scripts/export_summary.py`：从日志与 CSV 导出 V̄_S、σ²_tot、A+/A−、A_pol/A_nonpol、MPI 等统计汇总
+- `SKILL.md` — skill description, user conventions, plotting style, and deliverable checklist
+- `references/workflow.md` — workflow details, script mapping, version compatibility, and troubleshooting
+- `scripts/esp_workflow.py` — main pipeline (Multiwfn surface/extrema analysis → cube → VMD → Tachyon → post-annotation → histogram → summary)
+- `scripts/compose_panel.py` — re-renders an unannotated panel figure and composites a separate BWR color bar
+- `scripts/export_summary.py` — exports V̄_S, σ²_tot, A+/A−, A_pol/A_nonpol, MPI, and related statistics from logs and CSVs
 
-## 依赖
+## Requirements
 
-- Multiwfn（含 `settings.ini`，支持命令行读入波函数）
-- VMD：建议使用安装自带的 `bin/vmd` 包装脚本，而不是裸 `vmd_LINUXAMD64`（否则可能缺失 `materials.dat`，玻璃材质退化）
-- Tachyon：VMD 自带的 `tachyon_LINUXAMD64` 或对应平台二进制
-- Python 3 + `numpy` / `matplotlib` / `Pillow`
+- Multiwfn (with `settings.ini`; must accept a wavefunction file from the command line)
+- VMD: use the bundled `bin/vmd` wrapper rather than the bare `vmd_LINUXAMD64` binary (otherwise `materials.dat` may be missing and glass materials degrade)
+- Tachyon: the `tachyon_LINUXAMD64` bundled with VMD, or the equivalent binary for your platform
+- Python 3 with `numpy` / `matplotlib` / `Pillow`
 
-## 用法示例
+## Example
 
 ```bash
 python scripts/esp_workflow.py INPUT.fchk \
@@ -29,13 +29,13 @@ python scripts/esp_workflow.py INPUT.fchk \
   --tachyon /path/to/tachyon_LINUXAMD64
 ```
 
-`--style` 可选 `iso`（EdgyGlass）、`iso2`（GlassBubble）、`pt`（表面顶点着色）。
-输出目录必须不存在；最终 TIFF（300 ppi）与 CSV 位于输出目录根部，中间文件位于 `work/`。
+`--style` accepts `iso` (EdgyGlass), `iso2` (GlassBubble), or `pt` (surface-vertex coloring).
+The output directory must not exist. Final TIFF (300 ppi) and CSV files are written at its root; intermediate files go into `work/`.
 
-默认图面单位 `kcal/mol`；所有位图固定为 300 ppi 的 LZW 压缩 TIFF。
-色条与分布图横轴单位跟随 `--unit`，色标关于 0 对称且最多 5 个刻度。
+The default unit is `kcal/mol`. All bitmaps are LZW-compressed TIFF at 300 ppi.
+The color bar and histogram x-axis follow `--unit`; the color scale is symmetric about 0 and uses at most 5 ticks.
 
-## 参考
+## References
 
 - http://sobereva.com/443
 - http://sobereva.com/196

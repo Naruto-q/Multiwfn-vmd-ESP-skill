@@ -1,31 +1,27 @@
 ---
 name: multiwfn-esp-vmd
 description: Automate molecular-surface electrostatic potential (ESP) analysis and visualization with Multiwfn, VMD, and Tachyon from wavefunction files such as .fch/.fchk, .molden, .wfn, and .wfx. Use for ESPpt/ESPiso/ESPiso_eV/ESPext workflows, VMD pt/iso/iso2/ext styles, Bader rho=0.001 surfaces, ESP color scales (classic framed axis or optional borderless scale with end values only), a.u./eV/kcal/mol conversion, surface minima/maxima, arrow-and-value annotations (VMD-rendered or post-processed), ESP-interval surface-area tables and bar charts, and reproducible top-view rendering.
-name_cn: Multiwfn 静电势分析与 VMD 绘图
-description_cn: 从波函数自动绘制分子表面静电势点图和等值面图，标注极值点，转换单位，并统计不同静电势区间的表面积分布。
 create_source: super-agent-skill-creator
 ---
 
-# Multiwfn 静电势分析与 VMD 绘图
+# Multiwfn ESP Analysis and VMD Visualization
 
-使用 `scripts/esp_workflow.py` 串联 Multiwfn 定量表面分析、cube/PDB 导出、VMD 绘图、Tachyon 渲染、极值点标注和面积分布柱状图。只读取原始波函数，不修改 Multiwfn/VMD 的全局配置。
+`scripts/esp_workflow.py` orchestrates Multiwfn quantitative surface analysis, cube/PDB export, VMD plotting, Tachyon rendering, extrema annotation, and surface-area distribution histograms. It only reads the original wavefunction and does not modify global Multiwfn/VMD configuration.
 
-## 用户约定：「做 ESP 图 + 标注极值点 + 统计分布图」的默认交付集（2026-12 定）
+## Default deliverable set for "ESP map + extrema labels + distribution plot" (established 2026-12)
 
-不管什么风格、有没有明说单位，只要一句话要「ESP 图 + 标注极值点 + 统计分布图」，就按下表出齐 4 件
-（风格跟随用户；未指定时用 `iso`，**单位默认 `kcal/mol`**，用户指定 eV / a.u. 时从用户）：
+Whenever the request is "ESP map + extrema labels + distribution plot" (or an equivalent wording), deliver all four items below, regardless of style and whether a unit is stated. Follow the user's style; when unspecified use `iso` and **default to `kcal/mol`** (use eV or a.u. only when requested):
 
-| 交付物 | 说明 |
+| Deliverable | Description |
 |---|---|
-| `NAME_ESP_<style>_post_labels.tif` | 全部极值点引线标注（数值核对版） |
-| `NAME_ESP_<style>_post_labels_global.tif` | **主图**：只标全局极大/极小各一次，墨色细箭头、纯文本数值（统一两位小数），scale 1.38 |
-| `NAME_ESP_area_distribution.tif` | ESP 区间表面积分布柱状图（CSV 同步输出） |
-| `NAME_ESP_summary.txt` | V̄_S / σ²_tot / A+ / A− / A_pol / A_nonpol / MPI 等统计汇总 |
+| `NAME_ESP_<style>_post_labels.tif` | All extrema annotated with leader lines (value-check version) |
+| `NAME_ESP_<style>_post_labels_global.tif` | **Main figure**: only the global maximum and global minimum, each labeled once; thin slate-ink arrows, plain-text values (two decimals), scale 1.38 |
+| `NAME_ESP_area_distribution.tif` | Surface-area distribution histogram over ESP intervals (CSV written alongside) |
+| `NAME_ESP_summary.txt` | Statistical summary of V̄_S / σ²_tot / A+ / A− / A_pol / A_nonpol / MPI, etc. |
 
-**图片格式固定为 TIFF、300 ppi**（2026-12 用户定，无需再加参数）：所有脚本产出的位图一律
-`.tif` 扩展名、TIFF（LZW 压缩）、分辨率标签 300×300 ppi；不提供 PNG 开关，也不要自行改成 PNG。
+**Images are always TIFF at 300 ppi** (fixed by the user in 2026-12; no extra flag needed). Every bitmap produced by the scripts uses the `.tif` extension, TIFF with LZW compression, and a 300×300 ppi resolution tag. There is no PNG switch, and outputs must not be converted to PNG.
 
-一条命令出齐：
+One command produces the full set:
 
 ```bash
 python scripts/esp_workflow.py INPUT.fchk --output-dir RESULT --style iso --unit kcal/mol \
@@ -33,22 +29,21 @@ python scripts/esp_workflow.py INPUT.fchk --output-dir RESULT --style iso --unit
   --multiwfn /path/to/Multiwfn --vmd /path/to/vmd --tachyon /path/to/tachyon_LINUXAMD64
 ```
 
-- `--label-scope both` 一次渲染同时出 all / global 两张后期标注图（global 默认 scale 1.38）。
-- `--extrema` + `--histogram` 齐备时自动调用 `export_summary.py` 写 `NAME_ESP_summary.txt`（`--no-summary` 关闭）。
-- 附带 CSV：`NAME_ESP_extrema.csv`、`NAME_ESP_area_distribution.csv`；`--annotate` 额外出的
-  `_vmd_labels.tif` 不在默认交付集里，不要主动交。
+- `--label-scope both` renders both the all-extrema and global-only post-annotated figures in one pass (global uses scale 1.38 by default).
+- When `--extrema` and `--histogram` are both enabled, `export_summary.py` runs automatically and writes `NAME_ESP_summary.txt` (`--no-summary` disables it).
+- Companion CSVs: `NAME_ESP_extrema.csv` and `NAME_ESP_area_distribution.csv`. The extra `_vmd_labels.tif` produced by `--annotate` is not part of the default deliverable set; do not present it unless asked.
 
-## 执行流程
+## Workflow
 
-1. 确认输入文件含波函数信息；`.xyz`/`.pdb` 等纯坐标文件不能直接用于波函数 ESP 计算。
-2. 定位 `Multiwfn`、`vmd` 和 `tachyon_LINUXAMD64`。不在 PATH 时显式传绝对路径，不修改 Conda 或 shell 配置。
-   有包装脚本时**必须传包装脚本**（如 `atoms/bin/vmd`）而非裸 `vmd_LINUXAMD64`：包装脚本负责设 `VMDDIR`/`TCL_LIBRARY`/`LD_LIBRARY_PATH`，否则 `materials.dat` 加载失败，GlassBubble 会退化成不透明表面。
-3. 选择样式：`iso2`（GlassBubble）、`iso`（EdgyGlass）或 `pt`（表面顶点）。
-4. 按需加入 `--extrema`、`--annotate`（VMD 场景内标注）、`--post-annotate`（后期标注）和 `--histogram`。
-5. 默认 2000×1500、4 核 Tachyon 渲染。**视角默认按「展示所有原子和成键」规则选取**（不要盲目 top 边视；用 `--rotate AXIS DEG` 调到原子不重叠、各键投影不过短的斜视/正视），用户指定视角时优先。该规则与单位（eV / kcal/mol / a.u.）、风格（iso2 / iso / pt）无关，一律适用。用户指定其他线程数时再覆盖 `--render-threads`。
-6. 核验 TIF（尺寸、300 ppi 标签、分子完整性）、CSV、VMD 日志和面积总和，再交付最终文件。不要仅凭进程退出或图片文件存在就判定成功。
+1. Confirm that the input contains wavefunction information. Coordinate-only files such as `.xyz` and `.pdb` cannot be used for wavefunction-based ESP calculations.
+2. Locate `Multiwfn`, `vmd`, and `tachyon_LINUXAMD64`. If they are not on `PATH`, pass absolute paths explicitly; do not modify Conda or shell configuration.
+   When a wrapper script exists, **always pass the wrapper** (for example `atoms/bin/vmd`) instead of the bare `vmd_LINUXAMD64`. The wrapper sets `VMDDIR`/`TCL_LIBRARY`/`LD_LIBRARY_PATH`; otherwise `materials.dat` fails to load and GlassBubble degrades into an opaque surface.
+3. Choose a style: `iso2` (GlassBubble), `iso` (EdgyGlass), or `pt` (surface vertices).
+4. Add `--extrema`, `--annotate` (in-scene VMD labels), `--post-annotate` (post-processed labels), and `--histogram` as needed.
+5. Default rendering is 2000×1500 with 4 Tachyon threads. **Choose the view according to the "show all atoms and bonds" rule** (do not blindly use a top edge-on view; use `--rotate AXIS DEG` to reach an oblique or frontal view where no atoms overlap and no bond projection is too short). A user-specified view takes precedence. This rule is independent of unit (eV / kcal/mol / a.u.) and style (iso2 / iso / pt). Override `--render-threads` only when the user asks for a different thread count.
+6. Before delivery, verify the TIFF (dimensions, 300 ppi tag, molecular integrity), the CSVs, the VMD logs, and the area sum. Do not declare success merely because the process exited or an image file exists.
 
-## 标准命令
+## Standard command
 
 ```bash
 python scripts/esp_workflow.py INPUT.fch \
@@ -60,31 +55,30 @@ python scripts/esp_workflow.py INPUT.fch \
   --tachyon /path/to/tachyon_LINUXAMD64
 ```
 
-使用安装了 `matplotlib` 和 `Pillow` 的 Python。仅做无柱状图、无后期标注的 VMD 渲染时，Pillow 缺失可由 ImageMagick 替代。
+Use a Python installation with `matplotlib` and `Pillow`. For VMD-only rendering without a histogram or post-annotation, ImageMagick can replace Pillow.
 
-- 同时比较两种标注：`--annotate --post-annotate`。
-- 只要后期标注：`--post-annotate`。
-- 固定统计区间：`--range MIN MAX --bins N`。
-- 固定色彩刻度：`--color-range LOW HIGH`；横向比较多个分子时统一刻度。
-- 修改表面格点间距：`--spacing 0.15`，单位 Bohr。更小的值通常更精确但更耗时。
-- `pt` 的 PDB B 因子使用 kcal/mol 或 eV；需要 a.u. 时改用 `iso`/`iso2`。
+- Compare both annotation methods: `--annotate --post-annotate`.
+- Post-annotation only: `--post-annotate`.
+- Fixed histogram range: `--range MIN MAX --bins N`.
+- Fixed color scale: `--color-range LOW HIGH`; use the same range when comparing molecules.
+- Surface grid spacing: `--spacing 0.15`, in Bohr. Smaller values are usually more accurate but slower.
+- For `pt`, the PDB B-factor uses kcal/mol or eV; switch to `iso`/`iso2` when a.u. is required.
 
-输出目录必须不存在，脚本会拒绝覆盖已有目录。最终 TIF/CSV 位于输出目录根部，计算中间文件、输入 deck、日志、VMD 场景和 manifest 位于其 `work/` 子目录。
+The output directory must not exist; the script refuses to overwrite an existing one. Final TIFF/CSV files sit at the root of the output directory, while intermediate files, input decks, logs, VMD scenes, and the manifest live in its `work/` subdirectory.
 
-## 出图风格（用户偏好，2026-12 确认）
+## Plot style (user preferences, confirmed 2026-12)
 
-- **默认显示极值点球**：无特殊说明时所有 ESP 图默认带极值点小球（`--extrema`，黄/橙球=极大、青球=极小）；只有用户明确说「不显示极值点球」才不带球（但仍可跑 `--extrema` 取数据、仅在成图隐藏）。
-- **默认视角**：无特殊说明时，视角要尽可能把**所有原子和全部成键**展示出来：所有原子投影不重叠、各键（含 C–H）投影长度自然不过短、极值点小球尽量不被遮挡；`--rotate AXIS DEG`（可重复）在 `display resetview` 后旋转视角（如 oxirane 用 `--rotate y -40` 从边视改为斜视，避免环边视/键严重缩短）。用户指定视角时以用户为准。
-- 用户喜欢 **iso2 + 无标注** 的「面板式」成图：分子大而居中、四周均匀白边、右侧独立 BWR 色条。
-- **多张图色条必须一致（2026-12 用户定）**：同一分子的面板图与标注图（以及任何变体图）色条范围、刻度和配色必须完全一致；对外发布时统一取 workflow 的 `color_range`（自动对称 nice 范围），`compose_panel.py` 的 `--vmin/--vmax` 必须照抄该值，不要另取 ±35 之类的近似值造成两图刻度不同。**该规则与单位无关**：eV、kcal/mol、a.u. 一律适用，切换单位后仍须保持同组图色条一致。
-- **色条刻度精简（2026-12 用户定）**：色标/标尺数值不要太密，**最多标注 5 个点**（含两端）；`compose_panel.py` 超过 5 个刻度时自动改为含端点的 5 等分，`esp_workflow.py` 后期标注底部横向色条固定 5 个刻度。
-- **面积分布柱状图风格（2026-12 用户定，参考图样式）**：负值柱浅蓝（#A6D8F5 填充 / #3B8FD4 边），正值柱浅红（#F29B94 / #D9473F）；纵轴 `Area (%)`、横轴 `ESP (<unit>)`；完整四边黑框、四边内向主/次刻度、加粗轴标签与刻度数字；无网格、无标题、无色条、无柱顶数值、无右上角注释框；`plot_area()` 已按此实现，x 轴标签与刻度跟随 `--unit`（eV / kcal/mol / a.u. 均适用，柱色只按正负号，与单位无关）。
-`esp_workflow.py` 原生输出色条钉在视口右缘，放大会压到分子、默认 `scale by 0.95` 留白过多，
-且未跑 `--extrema` 时色标固定 ±20 kcal/mol 会截断真实极值。因此无标注 iso2 图按下面两步做：
+- **Extrema spheres are shown by default**: unless stated otherwise, every ESP figure includes small spheres at the extrema (`--extrema`; yellow/orange = maximum, cyan = minimum). Only hide the spheres when the user explicitly says "no extrema spheres" (you may still run `--extrema` to obtain the data and hide the spheres in the final figure).
+- **Default view**: unless stated otherwise, choose a view that shows **all atoms and all bonds** as clearly as possible: no overlapping atom projections, natural projected bond lengths (including C–H), and extrema spheres not occluded. `--rotate AXIS DEG` (repeatable) rotates the view after `display resetview` (for example, use `--rotate y -40` for oxirane to move from an edge-on view to an oblique view and avoid a severely shortened ring). A user-specified view takes precedence.
+- The user prefers **iso2 with no annotations** in a "panel" layout: a large, centered molecule, even white margins, and a separate BWR color bar on the right.
+- **Color bars must match across figures (fixed by the user in 2026-12)**: for the same molecule, the panel figure, annotated figure, and any variant must use exactly the same color range, ticks, and palette. For external use, take the workflow's `color_range` (an automatically chosen symmetric "nice" range) and copy it verbatim into `compose_panel.py`'s `--vmin/--vmax`; do not substitute an approximation such as ±35, which would make the two figures disagree. **This rule is unit-independent**: it applies to eV, kcal/mol, and a.u., and the color bars must still match after changing units.
+- **Sparse color-bar ticks (fixed by the user in 2026-12)**: keep tick labels sparse, with **at most 5 ticks including both ends**. `compose_panel.py` automatically reduces more than 5 ticks to 5 evenly spaced ticks including the endpoints, and the horizontal color bar under post-annotated figures in `esp_workflow.py` always uses 5 ticks.
+- **Area-distribution histogram style (fixed by the user in 2026-12, based on a reference figure)**: negative bars in light blue (`#A6D8F5` fill / `#3B8FD4` edge), positive bars in light red (`#F29B94` / `#D9473F`); y-axis `Area (%)`, x-axis `ESP (<unit>)`; a full black frame on all four sides, inward major and minor ticks on all four sides, bold axis labels and tick numbers; no grid, no title, no color bar, no bar-top values, and no annotation box in the upper-right corner. `plot_area()` already implements this, and the x-axis label and ticks follow `--unit` (eV / kcal/mol / a.u. all work; bar color depends only on sign, not on unit).
 
-1. 跑一次 `esp_workflow.py --style iso2 --unit kcal/mol --extrema`（只为拿极值和 `work/` 里的
-   cube/render.tcl；带小球的那张 TIF 不交付）。
-2. 用 `scripts/compose_panel.py` 重渲分子并后期合成色条：
+The native color bar from `esp_workflow.py` is pinned to the right edge of the viewport and overlaps the molecule when zoomed in; its default `scale by 0.95` also leaves too much whitespace. In addition, without `--extrema` the fixed ±20 kcal/mol scale clips the true extrema. Therefore build an unannotated iso2 figure in two steps:
+
+1. Run `esp_workflow.py --style iso2 --unit kcal/mol --extrema` once (only to obtain the extrema and the cube/`render.tcl` in `work/`; do not deliver the TIF with spheres).
+2. Re-render the molecule and composite the color bar with `scripts/compose_panel.py`:
 
 ```bash
 python scripts/compose_panel.py --work-dir RESULT_DIR/work --output RESULT_DIR/NAME.tif \
@@ -92,60 +86,51 @@ python scripts/compose_panel.py --work-dir RESULT_DIR/work --output RESULT_DIR/N
   --vmd /path/to/vmd --tachyon /path/to/tachyon_LINUXAMD64
 ```
 
-- 色标取**关于 0 对称、刚好包住两个全局极值**的整 5 值（如极值 −36.8 / +43.2 → ±45），
-  不截断且白色 = 0；需要更强红蓝对比时再用更窄范围出第二张 `*_highcontrast.tif`。
-- `compose_panel.py` 输出同样是 300 ppi TIFF，与其他图一致。
-- `--scale` 默认 1.6，超过 ~1.7 分子会被裁边。
-- 色条颜色与 VMD BWR 一致（(0,0,1)→白→(1,0,0)），来自对原生色条的像素采样。
-- 分子表面大部分 |ESP| 偏小是数据本身特性（GlassBubble 透明度 0.26 + 白底），不要靠压色标掩盖。
+- Choose the color scale as the nearest multiple of 5 that is **symmetric about 0 and just encloses both global extrema** (for example, extrema of −36.8 / +43.2 → ±45), so nothing is clipped and white = 0. For stronger red/blue contrast, render a second `*_highcontrast.tif` with a narrower range.
+- `compose_panel.py` also writes 300 ppi TIFF, consistent with the other figures.
+- `--scale` defaults to 1.6; above roughly 1.7 the molecule is cropped.
+- Color-bar colors match VMD BWR ((0,0,1) → white → (1,0,0)), sampled from the native color bar.
+- Most of the molecular surface has a small |ESP| because of the data itself (GlassBubble opacity 0.26 on a white background); do not hide this by compressing the color scale.
 
-## 极值点标注风格（用户偏好，2026-12 确认）
+## Extrema annotation style (user preferences, confirmed 2026-12)
 
-- 主图上**只标全局极大和全局极小各一次**（按对称性等价、数值相同的极值只标一处，如两个等价 O 只标一个），
-  其余极值只保留小球，不要 23 条引线糊满图面。
-- `--post-annotate --label-scope global`：仅对 `global=True` 的极值出标注，标签是
-  `+1.87 eV` 这种「数值 + 单位」纯文本，配深板岩墨色（#2B3644）细锥形引线 + 细长 stealth 箭头（3× 超采样抗锯齿，尖端正对极值点、不加圆环锚点），文字同色。位置按极值点所在半区自动选：上半部极值标签放分子**正上方**（引线向下），下半部放在分子下方空白处（引线向上），尽量短且不斜穿分子。极值数值标签统一保留两位小数。
-- `--post-scale 1.38`：后期标注底图的缩放（默认 0.76 偏小）；标注位置按全部极值点的包围盒自适应，
-  放大后箭头和文字不会压到分子表面。
-- 同时保留一张 `--label-scope all`（默认）的全引线标注图作为**核对数据**的版本，不要删。
+- On the main figure, **label only the global maximum and the global minimum, each once** (for symmetry-equivalent extrema with the same value, label only one, for example one of two equivalent O atoms). Keep spheres for the remaining extrema; do not cover the figure with 23 leader lines.
+- `--post-annotate --label-scope global` labels only extrema with `global=True`. Each label is plain text in the form `+1.87 eV` (value plus unit), drawn in slate ink (`#2B3644`) with a thin tapered leader and a slim stealth arrowhead (3× supersampled anti-aliasing, tip pointing at the extremum, no circular anchor). Text uses the same color. Label placement depends on which half of the molecule contains the extremum: extrema in the upper part get labels **above** the molecule with the leader pointing down; the rest go in the empty space below the molecule with the leader pointing up, kept as short as possible and never cutting across the molecule. All extremum values use two decimals.
+- `--post-scale 1.38`: scale of the base image used for post-annotation (the default 0.76 is too small). Label positions adapt to the bounding box of all extrema, so arrows and text do not press against the molecular surface after enlargement.
+- Also keep a full-leader figure produced with `--label-scope all` (the default) as the **data-check** version; do not delete it.
 
-## 数据汇总导出（txt）
+## Data summary export (txt)
 
-`scripts/export_summary.py --result-dir RESULT_DIR` 读 `work/ESPext.log` 与两个 CSV，写出
-`NAME_ESP_summary.txt`：表面几何、总/正/负面积、**V̄_S、σ²_tot、A+、A−、A_pol、A_nonpol、MPI**
-（eV 与 kcal/mol 双单位，排版对齐参考图里的 (a)/(b) 数据块）、polar 阈值 10 kcal/mol、
-ν、Π、偏度、柱状图注释数值（总面积/档数/档宽，仅文本汇总；图面已不画注释框）、15 档分布表与极值表。
-需先跑过 `--extrema`（否则没有 `ESPext.log`）。MPI 引用 Carbon 171, 514 (2021)。
+`scripts/export_summary.py --result-dir RESULT_DIR` reads `work/ESPext.log` and the two CSVs and writes `NAME_ESP_summary.txt`: surface geometry, total/positive/negative areas, **V̄_S, σ²_tot, A+, A−, A_pol, A_nonpol, MPI** (in both eV and kcal/mol, laid out like the (a)/(b) data blocks in the reference figure), polar threshold 10 kcal/mol, ν, Π, skewness, histogram annotation values (total area / bin count / bin width, text summary only; the figure no longer draws an annotation box), a 15-bin distribution table, and the extrema table. Run `--extrema` first, otherwise `ESPext.log` does not exist. MPI citation: Carbon 171, 514 (2021).
 
-## 无边框刻度轴（可选风格，触发词「无边框刻度轴」）
+## Borderless colorbar (optional style; trigger phrase "borderless colorbar")
 
-用户提到「无边框刻度轴」时，色标轴改成参考图那种极简样式：
-- 横向 BWR 渐变条**无描边外框、无刻度线、无中间数值**；
-- 只在渐变条左右两端标带符号的端值（如 `-2` / `+2`、`-45` / `+45`），文字与渐变条垂直居中；
-- 标题 `ESP (eV)` 等仍保留在渐变条正上方居中；
-- 3× 超采样渲染，颜色用深板岩墨色 `#2B3648`。
+When the user asks for a "borderless colorbar", switch the color scale to the minimal style of the reference figure:
+- The horizontal BWR gradient bar has **no outline, no tick marks, and no intermediate values**.
+- Only the signed end values are shown at the left and right ends (for example `-2` / `+2`, `-45` / `+45`), vertically centered on the bar.
+- The title such as `ESP (eV)` remains centered directly above the bar.
+- Render at 3× supersampling in slate ink `#2B3648`.
 
-命令：`esp_workflow.py … --colorbar-style borderless`（默认 `classic` 不变）；
-`compose_panel.py … --colorbar-style borderless` 给 iso2 面板图用（右侧竖条版，只留顶端/底端端值）。
+Commands: `esp_workflow.py … --colorbar-style borderless` (the default remains `classic`); `compose_panel.py … --colorbar-style borderless` for iso2 panel figures (vertical bar on the right, showing only the top and bottom end values).
 
-## 判断与交付
+## Interpretation and delivery
 
-- 默认表面为电子密度 `0.001 a.u.` 等值面；`iso2` 与 `iso` 是材质风格差异，不是两个等值面值。
-- 黄/橙色球为表面极大点，青球为极小点。标签数值从 Multiwfn 表面分析日志读取，不从图像估读。
-- 面积分布必须来自主功能 12 后处理选项 9；不要把顶点计数当作面积。
-- 等值面 cube、色彩轴、极值点标签和柱状图横轴使用同一单位；面积单位为 Å²。
-- 区间面积之和应与 Multiwfn 总表面积一致（允许输出舍入造成的微小差异）。
-- 用户要求比较标注方式时，交付 VMD 标注版与后期标注版两张同数据、同视角图片。
-- 交付的位图一律是 `.tif`、300 ppi；不要再生成或附带 PNG 版本。
+- The default surface is the electron-density `0.001 a.u.` isosurface; `iso2` and `iso` differ in material style, not in isovalue.
+- Yellow/orange spheres mark surface maxima and cyan spheres mark minima. Label values come from the Multiwfn surface-analysis log, never estimated from the image.
+- Area distributions must come from main function 12, post-processing option 9; never treat vertex counts as areas.
+- The isosurface cube, color axis, extrema labels, and histogram x-axis must use the same unit; areas are in Å².
+- The sum of interval areas must match the Multiwfn total surface area (small rounding differences are acceptable).
+- When the user asks to compare annotation methods, deliver both the VMD-annotated and post-annotated figures with identical data and viewpoint.
+- All delivered bitmaps must be `.tif` at 300 ppi; do not generate or attach PNG versions.
 
-详细脚本对应关系、版本兼容和引用要求见 [references/workflow.md](references/workflow.md)。
+See [references/workflow.md](references/workflow.md) for script mapping, version compatibility, and citation requirements.
 
-## 改动记录（2026-12-14 固定到本机 skill）
+## Change log (fixed in the local skill on 2026-12-14)
 
-- 全局极值标注：弃用品红箭头，改为深板岩墨色（#2B3644）锥形细引线 + stealth 箭头，3× 超采样抗锯齿，尖端正对极值点，无圆环锚点；标签纯文本「±数值 单位」、与引线同色。
-- 极值数值标签统一保留两位小数（`UNITS` 中 eV 的 `digits` 由 3 改为 2，kcal/mol 本来就是 2）。
-- 新增可选 `--colorbar-style borderless`（触发词「无边框刻度轴」）：无外框、无刻度线、无中间数值，仅两端带符号端值，标题居中在上；`esp_workflow.py` 与 `compose_panel.py` 均支持，默认仍为 `classic`。
-- 默认交付集与自动导出：`--label-scope both` 同时出 all/global 两张图；`--extrema` + `--histogram` 自动生成 `_ESP_summary.txt`（`--no-summary` 可关）。
-- **修复 `draw_global_callouts` 的包围盒解包错误**（2026-12-14，N-phenylpyrrole 实图暴露）：`content_bbox()` 返回 PIL 的 `(x0, y0, x1, y1)`，原代码按 `left, right, top, bottom` 解包，导致 `top` 实际拿到 `x1`（≈图像宽度），所有标签被顶到 `base_y` 附近、压在色条上。现改为 `left, top, right, bottom`。
-- 全局极值标签随位置分区：目标点落在分子上半部（`y < top + 0.35*(bottom-top)`）时标签放到分子**上方**、引线向下；其余仍放在下方空白处。避免「极大值在分子顶端却要从图底拉一条长引线斜穿整个分子」。
-- **图片格式固定 TIFF + 300 ppi**（2026-12-14 用户定）：`esp_workflow.py` 与 `compose_panel.py` 产出的位图全部改为 `.tif`（TIFF/LZW、300×300 ppi），去掉 PNG 输出；`render_surface` 转存后校验尺寸与 ppi 标签，manifest 增记 `image_format`/`image_dpi`。柱状图由 `dpi=220` 改为 `savefig(dpi=300, format="tiff")`。
+- Global extrema annotation: dropped the magenta arrows in favor of slate ink (`#2B3644`) tapered leaders plus stealth arrowheads, 3× supersampled anti-aliasing, tips pointing at the extrema, no circular anchors; labels are plain text ("±value unit") in the same color.
+- All extremum value labels use two decimals (the `digits` setting for eV in `UNITS` changed from 3 to 2; kcal/mol was already 2).
+- Added optional `--colorbar-style borderless` (trigger phrase "borderless colorbar"): no outline, no tick marks, no intermediate values, only signed end values, title centered above; supported by both `esp_workflow.py` and `compose_panel.py`, with `classic` still the default.
+- Default deliverable set and automatic export: `--label-scope both` produces both all-extrema and global-only figures; `--extrema` plus `--histogram` automatically generates `_ESP_summary.txt` (`--no-summary` disables it).
+- **Fixed the bounding-box unpacking bug in `draw_global_callouts`** (2026-12-14, exposed by a real N-phenylpyrrole figure): `content_bbox()` returns PIL's `(x0, y0, x1, y1)`, but the old code unpacked it as `left, right, top, bottom`, so `top` actually received `x1` (approximately the image width). Every label was pushed near `base_y` and landed on the color bar. The code now unpacks `left, top, right, bottom`.
+- Global extrema labels are now placed by region: when the target lies in the upper part of the molecule (`y < top + 0.35*(bottom-top)`), the label goes **above** the molecule with the leader pointing down; otherwise it stays in the empty space below. This avoids dragging a long leader from the bottom of the figure across the whole molecule when a maximum sits at the top.
+- **Images are fixed to TIFF at 300 ppi** (set by the user on 2026-12-14): every bitmap from `esp_workflow.py` and `compose_panel.py` is now `.tif` (TIFF/LZW, 300×300 ppi), and PNG output was removed. `render_surface` checks dimensions and the ppi tag after conversion, and the manifest records `image_format`/`image_dpi`. The histogram changed from `dpi=220` to `savefig(dpi=300, format="tiff")`.

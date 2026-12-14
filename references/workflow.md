@@ -1,51 +1,51 @@
-# 工作流与兼容性参考
+# Workflow and Compatibility Reference
 
-## 目录
+## Contents
 
-- 输入、依赖与路径
-- 脚本对应关系
-- 常用命令
-- 输出与核验
-- 版本兼容和故障定位
-- 方法来源与引用
+- Inputs, dependencies, and paths
+- Script mapping
+- Common commands
+- Outputs and verification
+- Version compatibility and troubleshooting
+- Method sources and citations
 
-## 输入、依赖与路径
+## Inputs, dependencies, and paths
 
-输入必须是 Multiwfn 能读取且含波函数信息的文件，例如 `.fch/.fchk`、`.molden`、`.wfn`、`.wfx`。纯 `.xyz` 或 `.pdb` 坐标文件不能计算波函数 ESP。
+The input must be a file that Multiwfn can read and that contains wavefunction information, such as `.fch/.fchk`, `.molden`, `.wfn`, or `.wfx`. Coordinate-only files such as `.xyz` or `.pdb` cannot be used for wavefunction-based ESP calculations.
 
-准备以下可执行文件；不在 PATH 时用参数传绝对路径：
+Prepare the following executables; when they are not on `PATH`, pass absolute paths as arguments:
 
-- `--multiwfn`：Multiwfn。
-- `--vmd`：VMD。
-- `--tachyon`：VMD 自带的 `tachyon_LINUXAMD64` 或当前平台的对应 Tachyon 可执行文件。
+- `--multiwfn`: Multiwfn.
+- `--vmd`: VMD.
+- `--tachyon`: the `tachyon_LINUXAMD64` bundled with VMD, or the corresponding Tachyon executable for the current platform.
 
-使用带 `matplotlib` 和 `Pillow` 的 Python。`--histogram` 和 `--post-annotate` 需要这两个库；普通 VMD 渲染只把 BMP 转为 **300 ppi TIFF**，Pillow 缺失时可由 ImageMagick 替代。
+Use a Python installation with `matplotlib` and `Pillow`. `--histogram` and `--post-annotate` require both libraries; for plain VMD rendering that only converts BMP to **300 ppi TIFF**, ImageMagick can replace Pillow.
 
-输出图片格式固定为 TIFF（`.tif`，LZW 压缩，分辨率标签 300×300 ppi），两个脚本都不再写 PNG。
+Output images are always TIFF (`.tif`, LZW compression, 300×300 ppi resolution tag). Neither script writes PNG anymore.
 
-脚本只复制输入波函数和 `settings.ini` 到输出目录的 `work/`，不修改原文件或全局 Multiwfn/VMD 配置。输出目录必须预先不存在，避免覆盖已有结果。
+The scripts copy only the input wavefunction and `settings.ini` into `work/` under the output directory; they do not modify the original files or global Multiwfn/VMD configuration. The output directory must not already exist, which prevents overwriting previous results.
 
-## 脚本对应关系
+## Script mapping
 
-默认分子表面为电子密度 `rho = 0.001 a.u.` 等值面。
+The default molecular surface is the electron-density `rho = 0.001 a.u.` isosurface.
 
-| 原参考流程 | 自动化实现 |
+| Original reference workflow | Automated implementation |
 |---|---|
-| `ESPiso.txt` / `ESPiso.sh` | 导出密度与 ESP cube；`iso` 使用 EdgyGlass，`iso2` 使用 GlassBubble |
-| `ESPiso_eV.txt` / `.bat` | cube 数值单位转换；eV 系数 27.2114，kcal/mol 系数 627.51 |
-| `ESPpt.txt` / `ESPpt.sh` | 定量表面分析并输出表面顶点 PDB；`pt` 用 PDB B 因子着色 |
-| `ESPext.txt` / `ESPext.sh` | 输出 `surfanalysis.pdb`，解析极小点、极大点及总表面积 |
-| `VMDrender_full.sh` | VMD 文本模式生成 Tachyon 场景，再用指定线程数和分辨率渲染 |
-| 表面分析后处理选项 9 | 统计指定 ESP 区间的表面积，导出 CSV 并绘制柱状图 |
-| 面板式成图（后期色条） | `compose_panel.py` 读 `work/render.tcl`，去掉 ColorScaleBar、放大分子重渲，再用 matplotlib 合成 BWR 色条 |
-| 无边框刻度轴 | `esp_workflow.py --colorbar-style borderless`（后期标注横条）或 `compose_panel.py --colorbar-style borderless`（面板竖条）：无外框无刻度，仅两端带符号数值 |
-| 统计量导出 txt | `export_summary.py --result-dir RESULT` 从 `ESPext.log` + CSV 生成 `*_ESP_summary.txt`（V_S_bar / sigma^2_tot / A+ / A- / A_pol / A_nonpol / MPI 等） |
+| `ESPiso.txt` / `ESPiso.sh` | Exports density and ESP cubes; `iso` uses EdgyGlass, `iso2` uses GlassBubble |
+| `ESPiso_eV.txt` / `.bat` | Converts cube values between units; eV factor 27.2114, kcal/mol factor 627.51 |
+| `ESPpt.txt` / `ESPpt.sh` | Quantitative surface analysis and surface-vertex PDB export; `pt` colors by the PDB B-factor |
+| `ESPext.txt` / `ESPext.sh` | Writes `surfanalysis.pdb` and parses minima, maxima, and total surface area |
+| `VMDrender_full.sh` | Generates a Tachyon scene in VMD text mode, then renders with the requested thread count and resolution |
+| Surface-analysis post-processing option 9 | Computes surface areas for specified ESP intervals, exports CSV, and draws the histogram |
+| Panel figure with post-composited color bar | `compose_panel.py` reads `work/render.tcl`, removes ColorScaleBar, re-renders the enlarged molecule, and composites a BWR color bar with matplotlib |
+| Borderless colorbar | `esp_workflow.py --colorbar-style borderless` (horizontal bar under post-annotated figures) or `compose_panel.py --colorbar-style borderless` (vertical bar for panel figures): no frame, no ticks, only signed end values |
+| Statistics text export | `export_summary.py --result-dir RESULT` generates `*_ESP_summary.txt` from `ESPext.log` and the CSVs (V_S_bar / sigma^2_tot / A+ / A- / A_pol / A_nonpol / MPI, etc.) |
 
-`iso` 与 `iso2` 是材质风格差异，不是两个等值面值。`pt` 不支持 `--unit au`；需要 a.u. 时使用 `iso` 或 `iso2`。
+`iso` and `iso2` differ in material style, not in isovalue. `pt` does not support `--unit au`; use `iso` or `iso2` when a.u. is required.
 
-## 常用命令
+## Common commands
 
-完整比较两种标注方式：
+Compare both annotation methods:
 
 ```bash
 python scripts/esp_workflow.py INPUT.fch \
@@ -57,7 +57,7 @@ python scripts/esp_workflow.py INPUT.fch \
   --tachyon /path/to/tachyon_LINUXAMD64
 ```
 
-只生成无标注等值面图：
+Generate an unannotated isosurface figure only:
 
 ```bash
 python scripts/esp_workflow.py INPUT.fch \
@@ -66,61 +66,61 @@ python scripts/esp_workflow.py INPUT.fch \
   --tachyon /path/to/tachyon_LINUXAMD64
 ```
 
-常用参数：
+Common options:
 
-- `--annotate`：在 VMD 场景中以圆柱和圆锥构造箭头，文字与箭头一起经 Tachyon 渲染。
-- `--post-annotate`：先渲染无文字底图，再利用微小校准球从场景恢复极值点像素坐标，最后叠加文字、箭头和底部色彩轴。
-- `--label-scope global`：后期标注只标全局极值（纯文本数值（两位小数）+ 墨色细箭头），文件名带 `_global` 后缀。
-- `--post-scale 1.38`：后期标注底图的 `scale`，用来把分子放大到接近参考图比例。
-- `--extrema`：显示极值点球；单独使用时不加箭头和文字。
-- `--histogram`：计算并绘制面积分布；默认从极值范围自动选择整齐边界和区间宽度。
-- `--range MIN MAX --bins N`：固定面积统计范围和区间数。
-- `--color-range LOW HIGH`：固定色彩范围；比较多个分子时使用同一范围。
-- `--spacing VALUE`：表面格点间距，默认 0.15 Bohr；更小通常更精确但更耗时。
-- `--resolution 2000x1500 --render-threads 4`：默认输出规格；只有用户明确要求时才改变默认 4 核渲染。
+- `--annotate`: builds arrows from cylinders and cones inside the VMD scene; text and arrows are rendered together by Tachyon.
+- `--post-annotate`: first renders a text-free base image, then recovers extrema pixel coordinates from the scene using tiny calibration spheres, and finally overlays text, arrows, and the bottom color axis.
+- `--label-scope global`: post-annotation labels only the global extrema (plain-text values with two decimals plus thin ink arrows); filenames gain a `_global` suffix.
+- `--post-scale 1.38`: `scale` of the base image for post-annotation, used to enlarge the molecule to a proportion close to the reference figure.
+- `--extrema`: shows extrema spheres; when used alone, no arrows or text are added.
+- `--histogram`: computes and draws the area distribution; by default, neat boundaries and bin widths are chosen automatically from the extrema range.
+- `--range MIN MAX --bins N`: fixes the area-statistics range and bin count.
+- `--color-range LOW HIGH`: fixes the color range; use the same range when comparing molecules.
+- `--spacing VALUE`: surface grid spacing, default 0.15 Bohr; smaller is usually more accurate but slower.
+- `--resolution 2000x1500 --render-threads 4`: default output specification; change the default 4-thread rendering only when the user explicitly asks.
 
-## 输出与核验
+## Outputs and verification
 
-输出目录根部保存最终文件，`work/` 保存 deck、日志、cube、PDB、VMD/Tachyon 场景和 `manifest.json`。
+Final files are written at the root of the output directory; `work/` holds decks, logs, cubes, PDBs, VMD/Tachyon scenes, and `manifest.json`.
 
-根据所选功能生成：
+Depending on the selected features, the following are generated:
 
-- `NAME_ESP_STYLE.tif`：无标注 VMD 渲染图（TIFF, 300 ppi）。
-- `NAME_ESP_STYLE_vmd_labels.tif`：VMD 场景内标注版。
-- `NAME_ESP_STYLE_post_labels.tif`：后期标注版。
-- `NAME_ESP_extrema.csv`：极值类型、编号、全局极值标记、三种单位和坐标。
-- `NAME_ESP_area_distribution.csv`：区间起止值、中心值、面积（Å²）、百分比和单位。
-- `NAME_ESP_area_distribution.tif`：面积柱状图（TIFF, 300 ppi）。
+- `NAME_ESP_STYLE.tif`: unannotated VMD render (TIFF, 300 ppi).
+- `NAME_ESP_STYLE_vmd_labels.tif`: in-scene VMD annotation version.
+- `NAME_ESP_STYLE_post_labels.tif`: post-annotated version.
+- `NAME_ESP_extrema.csv`: extremum type, index, global flag, three units, and coordinates.
+- `NAME_ESP_area_distribution.csv`: interval start/end, center, area (Å²), percentage, and unit.
+- `NAME_ESP_area_distribution.tif`: area histogram (TIFF, 300 ppi).
 
-交付前至少核验：
+Verify at least the following before delivery:
 
-1. Multiwfn 日志中 cube、`vtx.pdb`、`mol1.pdb`、`surfanalysis.pdb` 等所需文件确实生成。
-2. VMD 日志不含 `don't understand the command` 或 `Illegal rendering mode`；Tachyon 图像尺寸符合要求。
-3. 实际查看 TIF，确认分子表面、极值点球、箭头目标、文字、色彩轴和刻度均正常，且图像带 300 ppi 分辨率标签（`identify -format "%x %y"` 或 `PIL.Image.open(...).info['dpi']`）。
-4. 极值数量与日志一致，标签数值来自日志解析而不是图像估读。
-5. 面积区间数正确，区间面积之和与统计表及总表面积一致，允许输出舍入导致的小差异。
-6. cube、VMD 色彩轴、极值标签和柱状图横轴使用同一单位。
+1. The Multiwfn log confirms that the required files were created, including the cube, `vtx.pdb`, `mol1.pdb`, and `surfanalysis.pdb`.
+2. The VMD log contains neither `don't understand the command` nor `Illegal rendering mode`; the Tachyon image dimensions match the request.
+3. Inspect the TIFF visually: molecular surface, extrema spheres, arrow targets, text, color axis, and ticks must all look correct, and the image must carry a 300 ppi resolution tag (`identify -format "%x %y"` or `PIL.Image.open(...).info['dpi']`).
+4. The number of extrema matches the log, and label values come from parsing the log rather than from visual estimation.
+5. The number of area intervals is correct, and the sum of interval areas matches both the statistics table and the total surface area, allowing small rounding differences.
+6. The cube, VMD color axis, extrema labels, and histogram x-axis all use the same unit.
 
-## 版本兼容和故障定位
+## Version compatibility and troubleshooting
 
-在 Multiwfn 2026.11.26 上验证的退出序列：
+Exit sequences verified with Multiwfn 2026.11.26:
 
-- 等值面网格导出：`0`、`q`。
-- 单位转换流程：末尾 `-1`、`q`。
-- 定量表面分析后处理：`-1`、`-1`、`q`。
-- 当前版本面积统计选项 9 不再询问输出 `locsurf.pdb`，不要照搬旧教程额外加入 `n`。
+- Isosurface grid export: `0`, `q`.
+- Unit-conversion workflow: `-1`, `q` at the end.
+- Quantitative surface-analysis post-processing: `-1`, `-1`, `q`.
+- In the current version, area-statistics option 9 no longer asks whether to write `locsurf.pdb`; do not copy the extra `n` from older tutorials.
 
-不同 Multiwfn 版本的菜单可能变化。失败时先读 `work/ESPiso.log`、`ESPext.log` 或 `ESParea.log`，对照当前程序提示调整 deck；不要仅凭退出码判断，因为部分版本读到 EOF 时虽返回非零状态，文件却已经生成。自动脚本同时检查所需文件、表格行数和面积总和。
+Menus may change between Multiwfn versions. On failure, read `work/ESPiso.log`, `ESPext.log`, or `ESParea.log` first and adjust the deck to match the current program prompts. Do not judge success from the exit code alone: some versions return a non-zero status when they reach EOF even though the files were already written. The automation checks the required files, table row counts, and area sums as well.
 
-VMD 1.9.3 不支持 `graphics ... arrow`，因此使用 `cylinder` 加 `cone`。文本显示模式使用 `display rendermode Normal`，避免 GLSL 错误；Tachyon 仍可渲染 GlassBubble 等材质。
+VMD 1.9.3 does not support `graphics ... arrow`, so the scripts use `cylinder` plus `cone`. Text display mode uses `display rendermode Normal` to avoid GLSL errors; Tachyon can still render materials such as GlassBubble.
 
-后期标注要求校准球是场景最后一组微小 Sphere，且相机为正交投影。若箭头偏移，检查 `render_post.tcl`、`VMD_post.log` 和 `vmdscene_post.dat`，不要靠肉眼随意移动像素坐标。
+Post-annotation requires the calibration spheres to be the last group of tiny spheres in the scene and the camera to use an orthographic projection. If arrows are offset, inspect `render_post.tcl`, `VMD_post.log`, and `vmdscene_post.dat`; do not nudge pixel coordinates by eye.
 
-## 方法来源与引用
+## Method sources and citations
 
-- Sobereva：使用 Multiwfn 绘制分子表面静电势图，http://sobereva.com/443
-- Sobereva：使用 Multiwfn 定量分析分子表面，http://sobereva.com/196
+- Sobereva: Plotting molecular-surface electrostatic potential maps with Multiwfn, http://sobereva.com/443
+- Sobereva: Quantitative analysis of molecular surfaces with Multiwfn, http://sobereva.com/196
 
-研究发表时，按 Multiwfn 输出和手册要求引用 Multiwfn、定量分子表面分析及相关 ESP 方法文献，并按 VMD 官方要求引用 VMD。本 Skill 只是自动化封装，不能替代原始方法文献。
+For research publications, cite Multiwfn, the quantitative molecular-surface analysis method, and the relevant ESP method papers as required by the Multiwfn output and manual, and cite VMD according to its official instructions. This skill is only an automation wrapper and does not replace the original method papers.
 
-> AI生成
+> AI-generated
