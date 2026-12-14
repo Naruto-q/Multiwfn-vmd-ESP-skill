@@ -19,8 +19,9 @@ python scripts/compose_panel.py --work-dir RESULT_DIR/work --output RESULT_DIR/N
     --vmin -45 --vmax 45 --tick-step 15 \
     --vmd /path/to/vmd --tachyon /path/to/tachyon_LINUXAMD64
 
-On Windows the defaults are vmd.exe (or vmdconsole.bat/vmd.bat) and
-tachyon_WIN32.exe; Tachyon is also found automatically next to VMD.
+Platform defaults come from esp_workflow: Windows uses vmd.exe (or
+vmdconsole.bat/vmd.bat) and tachyon_WIN32.exe, macOS uses vmd and
+tachyon_MACOSXARM64/tachyon_MACOSX64. Tachyon is also found automatically next to VMD.
 
 Typical flow
 ------------

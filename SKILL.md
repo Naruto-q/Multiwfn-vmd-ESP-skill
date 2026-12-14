@@ -38,7 +38,7 @@ python scripts/esp_workflow.py INPUT.fchk --output-dir RESULT --style iso --unit
 1. Confirm that the input contains wavefunction information. Coordinate-only files such as `.xyz` and `.pdb` cannot be used for wavefunction-based ESP calculations.
 2. Locate `Multiwfn`, `vmd`, and `tachyon_LINUXAMD64`. If they are not on `PATH`, pass absolute paths explicitly; do not modify Conda or shell configuration.
    When a wrapper script exists, **always pass the wrapper** (for example `atoms/bin/vmd`) instead of the bare `vmd_LINUXAMD64`. The wrapper sets `VMDDIR`/`TCL_LIBRARY`/`LD_LIBRARY_PATH`; otherwise `materials.dat` fails to load and GlassBubble degrades into an opaque surface.
-   On Windows the defaults are `Multiwfn.exe`, `vmd.exe` (or a `vmdconsole.bat`/`vmd.bat` wrapper), and `tachyon_WIN32.exe`. With `--engine auto` the script generates and runs a `.bat` file modelled on Multiwfn's `examples/drawESP` batch scripts.
+   On Windows the defaults are `Multiwfn.exe`, `vmd.exe` (or a `vmdconsole.bat`/`vmd.bat` wrapper), and `tachyon_WIN32.exe`; on macOS they are `Multiwfn`, `vmd`, and `tachyon_MACOSXARM64`/`tachyon_MACOSX64`. With `--engine auto` the script generates and runs a `.bat` file on Windows and a `.sh` file on macOS, both modelled on Multiwfn's `examples/drawESP` scripts.
 3. Choose a style: `iso2` (GlassBubble), `iso` (EdgyGlass), or `pt` (surface vertices).
 4. Add `--extrema`, `--annotate` (in-scene VMD labels), `--post-annotate` (post-processed labels), and `--histogram` as needed.
 5. Default rendering is 2000×1500 with 4 Tachyon threads. **Choose the view according to the "show all atoms and bonds" rule** (do not blindly use a top edge-on view; use `--rotate AXIS DEG` to reach an oblique or frontal view where no atoms overlap and no bond projection is too short). A user-specified view takes precedence. This rule is independent of unit (eV / kcal/mol / a.u.) and style (iso2 / iso / pt). Override `--render-threads` only when the user asks for a different thread count.
@@ -64,19 +64,21 @@ Use a Python installation with `matplotlib` and `Pillow`. For VMD-only rendering
 - Fixed color scale: `--color-range LOW HIGH`; use the same range when comparing molecules.
 - Surface grid spacing: `--spacing 0.15`, in Bohr. Smaller values are usually more accurate but slower.
 - For `pt`, the PDB B-factor uses kcal/mol or eV; switch to `iso`/`iso2` when a.u. is required.
-- Multiwfn invocation: `--engine auto` (default; generated `.bat` on Windows, direct stdin elsewhere), `direct` (stdin redirection), or `bat` (always generate a `.bat`; Windows only).
+- Multiwfn invocation: `--engine auto` (default; `.bat` on Windows, `.sh` on macOS, direct stdin on Linux), `direct` (stdin redirection), `bat` (always generate a `.bat`; Windows only), or `sh` (always generate a POSIX shell script; non-Windows).
 
 The output directory must not exist; the script refuses to overwrite an existing one. Final TIFF/CSV files sit at the root of the output directory, while intermediate files, input decks, logs, VMD scenes, and the manifest live in its `work/` subdirectory.
 
-## Windows support
+## Windows and macOS support
 
-Windows is supported without WSL or a POSIX shell:
+Windows is supported without WSL; macOS uses a plain `/bin/sh` launcher. Neither needs a POSIX shell to be configured by hand.
 
-- Executable defaults follow the platform: `Multiwfn.exe`, `vmd.exe` (or `vmdconsole.bat`/`vmd.bat`), and `tachyon_WIN32.exe`. A directory can be passed to `--multiwfn`, `--vmd`, or `--tachyon`; the script looks for the platform default inside it. If `--tachyon` is omitted, Tachyon is also searched next to VMD (`tachyon_WIN32.exe` on Windows, `../lib/vmd/tachyon_LINUXAMD64` for Conda-style wrappers on Linux).
-- `--engine auto` (default) uses a generated `.bat` file on Windows. The batch file follows the `examples/drawESP` pattern: `cd /d "%~dp0"`, `Multiwfn.exe 1.fchk -ESPrhoiso 0.001 < ESPiso_auto.txt`, and `exit /b 0`. The script runs it through `cmd /c`, so paths with spaces are supported and `%` is escaped as `%%`.
-- Input decks are written with CRLF line endings on Windows. `--engine direct` (Python stdin redirection) remains available for troubleshooting; `--engine bat` is rejected on non-Windows platforms.
-- VMD is invoked as `vmd.exe -dispdev text -e render.tcl`; Tachyon uses the same `-format BMP -res ... -numthreads ... -aasamples ...` arguments as on Linux. The `.dat` scene file is the authoritative success signal even if a GUI-subsystem `vmd.exe` writes little to the log.
-- `compose_panel.py` shares the same resolver and batch wrapping, so it also works with Windows defaults.
+- Executable defaults follow the platform: Windows `Multiwfn.exe`, `vmd.exe` (or `vmdconsole.bat`/`vmd.bat`), `tachyon_WIN32.exe`; macOS `Multiwfn`, `vmd`, `tachyon_MACOSXARM64`/`tachyon_MACOSX64`; Linux `Multiwfn`, `vmd`, `tachyon_LINUXAMD64`. A directory can be passed to `--multiwfn`, `--vmd`, or `--tachyon`; the script looks for the platform default inside it. If `--tachyon` is omitted, Tachyon is also searched next to VMD (`tachyon_WIN32.exe` on Windows, `../lib/vmd/tachyon_LINUXAMD64` for Conda-style wrappers on Linux).
+- `--engine auto` (default) picks the platform launcher: `.bat` on Windows, `.sh` on macOS, direct stdin on Linux.
+- Windows `.bat` follows the `examples/drawESP` pattern: `cd /d "%~dp0"`, `Multiwfn.exe 1.fchk -ESPrhoiso 0.001 < ESPiso_auto.txt`, `exit /b 0`. The script runs it through `cmd /c`, so paths with spaces work and `%` is escaped as `%%`.
+- macOS `.sh` is the same idea in POSIX shell: `cd "$(dirname "$0")" || exit 1`, then `'/path/to/Multiwfn' '1.fchk' '-ESPrhoiso' '0.001' < 'ESPiso_auto.txt'`. Arguments are single-quoted (embedded `'` becomes `'\''`), the file is written with LF endings and `chmod 755`, and it is run as `sh ESPiso_auto.sh`, so an unusual mount or missing exec bit cannot block execution.
+- Input decks are written with CRLF on Windows and LF elsewhere. `--engine direct` (Python stdin redirection) remains available for troubleshooting on any platform; `--engine bat` is rejected outside Windows and `--engine sh` is rejected on Windows.
+- VMD is invoked as `vmd.exe`/`vmd -dispdev text -e render.tcl`; Tachyon uses the same `-format BMP -res ... -numthreads ... -aasamples ...` arguments on every platform. The `.dat` scene file is the authoritative success signal even if a GUI-subsystem VMD writes little to the log.
+- `compose_panel.py` shares the same resolver and launcher wrapping, so it also works with the Windows and macOS defaults.
 
 ## Plot style (user preferences, confirmed 2026-12)
 
@@ -139,7 +141,8 @@ See [references/workflow.md](references/workflow.md) for script mapping, version
 
 ## Change log (fixed in the local skill on 2026-12-14)
 
-- **Added native Windows support**: platform-specific executable defaults (`Multiwfn.exe`, `vmd.exe`/`vmdconsole.bat`/`vmd.bat`, `tachyon_WIN32.exe`), installation-directory resolution, automatic Tachyon lookup next to VMD, CRLF input decks, and `--engine auto|direct|bat`. On Windows, `auto` generates a `.bat` file modelled on Multiwfn's `examples/drawESP` scripts (`cd /d "%~dp0"`, `Multiwfn.exe 1.fchk -ESPrhoiso 0.001 < deck.txt`, `exit /b 0`) and runs it through `cmd /c`; `compose_panel.py` shares the same resolver and wrapper. Added `tests/test_windows_support.py`.
+- **Added native Windows support**: platform-specific executable defaults (`Multiwfn.exe`, `vmd.exe`/`vmdconsole.bat`/`vmd.bat`, `tachyon_WIN32.exe`), installation-directory resolution, automatic Tachyon lookup next to VMD, CRLF input decks, and `--engine auto|direct|bat`. On Windows, `auto` generates a `.bat` file modelled on Multiwfn's `examples/drawESP` scripts (`cd /d "%~dp0"`, `Multiwfn.exe 1.fchk -ESPrhoiso 0.001 < deck.txt`, `exit /b 0`) and runs it through `cmd /c`; `compose_panel.py` shares the same resolver and wrapper.
+- **Added macOS support via `sh`** (user request 2026-12-14: "Mac also just uses sh"): `IS_MACOS` / `platform_key()` drive platform-specific defaults (`Multiwfn`, `vmd`, `tachyon_MACOSXARM64`/`tachyon_MACOSX64`) and `--engine auto` now maps to `.sh` on macOS. `write_multiwfn_sh()` writes a `#!/bin/sh` launcher (`cd "$(dirname "$0")" || exit 1`, single-quoted arguments, `exit 0`, LF endings, mode 755) and it is executed as `sh ESPiso_auto.sh`; `--engine sh` forces it, and it is rejected on Windows just as `--engine bat` is rejected elsewhere. Platform tests moved to `tests/test_platform_support.py`.
 
 - Global extrema annotation: dropped the magenta arrows in favor of slate ink (`#2B3644`) tapered leaders plus stealth arrowheads, 3× supersampled anti-aliasing, tips pointing at the extrema, no circular anchors; labels are plain text ("±value unit") in the same color.
 - All extremum value labels use two decimals (the `digits` setting for eV in `UNITS` changed from 3 to 2; kcal/mol was already 2).

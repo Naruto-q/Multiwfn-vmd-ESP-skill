@@ -1,4 +1,4 @@
-"""Unit tests for the cross-platform (Windows) support helpers.
+"""Unit tests for the cross-platform (Windows / macOS / Linux) support helpers.
 
 Run with:  python -m unittest discover -s tests -v
 """
@@ -25,7 +25,7 @@ class WindowsHelpersTest(unittest.TestCase):
             self.assertEqual(wf.executable_names("tachyon")[0], "tachyon_WIN32.exe")
 
     def test_executable_names_posix(self) -> None:
-        with mock.patch.object(wf, "IS_WINDOWS", False):
+        with mock.patch.object(wf, "IS_WINDOWS", False), mock.patch.object(wf, "IS_MACOS", False):
             self.assertEqual(wf.executable_names("multiwfn")[0], "Multiwfn")
             self.assertEqual(wf.executable_names("vmd")[0], "vmd")
             self.assertEqual(wf.executable_names("tachyon")[0], "tachyon_LINUXAMD64")
@@ -110,6 +110,65 @@ class WindowsHelpersTest(unittest.TestCase):
             tachyon.write_text("stub")
             with mock.patch.object(wf, "IS_WINDOWS", False):
                 self.assertIn(tachyon, wf._tachyon_siblings(str(vmd)))
+
+
+class MacOSHelpersTest(unittest.TestCase):
+    """macOS reuses the drawESP idea but launches Multiwfn through a POSIX sh script."""
+
+    def test_executable_names_macos(self) -> None:
+        with mock.patch.object(wf, "IS_WINDOWS", False), mock.patch.object(wf, "IS_MACOS", True):
+            self.assertEqual(wf.executable_names("multiwfn")[0], "Multiwfn")
+            self.assertEqual(wf.executable_names("vmd")[0], "vmd")
+            self.assertEqual(wf.executable_names("tachyon")[0], "tachyon_MACOSXARM64")
+
+    def test_auto_engine_per_platform(self) -> None:
+        cases = ((True, False, "bat"), (False, True, "sh"), (False, False, "direct"))
+        for windows, macos, expected in cases:
+            with mock.patch.object(wf, "IS_WINDOWS", windows), mock.patch.object(wf, "IS_MACOS", macos):
+                self.assertEqual(wf.resolve_engine("auto"), expected)
+                self.assertEqual(wf.resolve_engine("direct"), "direct")
+
+    def test_sh_content_matches_drawesp_pattern(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "ESPiso_auto.sh"
+            wf.write_multiwfn_sh(script, "/Applications/Multiwfn/Multiwfn", "1.fchk",
+                                 "ESPiso_auto.txt", ["-ESPrhoiso", "0.001"])
+            text = script.read_text(encoding="utf-8")
+            self.assertTrue(text.startswith("#!/bin/sh\n"))
+            self.assertIn('cd "$(dirname "$0")" || exit 1', text)
+            self.assertIn("'/Applications/Multiwfn/Multiwfn' '1.fchk' '-ESPrhoiso' '0.001'"
+                          " < 'ESPiso_auto.txt'", text)
+            self.assertTrue(text.endswith("exit 0\n"))
+            self.assertNotIn("\r", text)
+            self.assertTrue(script.stat().st_mode & 0o111)
+
+    def test_sh_quote_escapes_single_quote(self) -> None:
+        self.assertEqual(wf._sh_quote("/tmp/Bob's file/Multiwfn"),
+                         "'/tmp/Bob'\\''s file/Multiwfn'")
+
+    def test_run_multiwfn_sh_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with mock.patch.object(wf, "run_command") as run:
+                wf.run_multiwfn(work, "/opt/Multiwfn", "1.fchk", "deck.txt",
+                                "ESPiso.log", engine="sh", extra_args=["-ESPrhoiso", "0.001"])
+            run.assert_called_once_with(["sh", "deck.sh"], work, "ESPiso.log")
+            self.assertTrue((work / "deck.sh").is_file())
+
+    def test_run_multiwfn_auto_on_macos(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with mock.patch.object(wf, "IS_WINDOWS", False), mock.patch.object(wf, "IS_MACOS", True), \
+                    mock.patch.object(wf, "run_command") as run:
+                wf.run_multiwfn(work, "/opt/Multiwfn", "1.fchk", "deck.txt", "ESPiso.log")
+            run.assert_called_once_with(["sh", "deck.sh"], work, "ESPiso.log")
+
+    def test_deck_uses_lf_on_macos(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            deck = Path(tmp) / "deck.txt"
+            with mock.patch.object(wf, "IS_WINDOWS", False):
+                wf.write_deck(deck, ["5", "1", "q"])
+            self.assertEqual(deck.read_bytes(), b"5\n1\nq\n")
 
 
 if __name__ == "__main__":

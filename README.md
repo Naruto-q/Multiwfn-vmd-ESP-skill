@@ -9,7 +9,7 @@ Generate molecular-surface electrostatic potential (ESP) maps, annotate surface 
 - `scripts/esp_workflow.py` — main pipeline (Multiwfn surface/extrema analysis → cube → VMD → Tachyon → post-annotation → histogram → summary)
 - `scripts/compose_panel.py` — re-renders an unannotated panel figure and composites a separate BWR color bar
 - `scripts/export_summary.py` — exports V̄_S, σ²_tot, A+/A−, A_pol/A_nonpol, MPI, and related statistics from logs and CSVs
-- `tests/test_windows_support.py` — unit tests for Windows executable names, `.bat` generation, quoting, CRLF decks, and dispatch
+- `tests/test_platform_support.py` — unit tests for Windows/macOS/Linux executable names, `.bat`/`.sh` generation, quoting, deck line endings, and launcher dispatch
 
 ## Requirements
 
@@ -18,9 +18,15 @@ Generate molecular-surface electrostatic potential (ESP) maps, annotate surface 
 - Tachyon: the `tachyon_LINUXAMD64` bundled with VMD, or the equivalent binary for your platform
 - Python 3 with `numpy` / `matplotlib` / `Pillow`
 
-## Windows
+## Windows and macOS
 
-Windows runs natively, without WSL or a POSIX shell. The platform defaults are `Multiwfn.exe`, `vmd.exe` (or `vmdconsole.bat`/`vmd.bat`), and `tachyon_WIN32.exe`; Tachyon is also found automatically next to VMD. `--engine auto` (the default) writes and runs a `.bat` file modelled on Multiwfn's `examples/drawESP` scripts, with CRLF input decks and `cmd /c` invocation. Use `--engine direct` for stdin redirection or `--engine bat` to force batch mode (Windows only). `compose_panel.py` uses the same resolver.
+Both run natively; no WSL and no shell setup is required.
+
+- Windows defaults: `Multiwfn.exe`, `vmd.exe` (or `vmdconsole.bat`/`vmd.bat`), `tachyon_WIN32.exe`; Tachyon is also found automatically next to VMD. `--engine auto` writes and runs a `.bat` file modelled on Multiwfn's `examples/drawESP` scripts, with CRLF input decks and `cmd /c` invocation.
+- macOS defaults: `Multiwfn`, `vmd`, `tachyon_MACOSXARM64`/`tachyon_MACOSX64`. `--engine auto` writes and runs a `#!/bin/sh` launcher with LF decks and single-quoted arguments; it is executed as `sh ESPiso_auto.sh`.
+- Linux keeps direct stdin redirection, which is also what `--engine direct` forces everywhere.
+
+`--engine bat` is Windows-only and `--engine sh` is POSIX-only; both fail fast with a clear message on the wrong platform. `compose_panel.py` uses the same resolver and launcher logic.
 
 ## Example
 
