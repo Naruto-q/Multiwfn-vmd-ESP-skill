@@ -11,12 +11,45 @@ Generate molecular-surface electrostatic potential (ESP) maps, annotate surface 
 - `scripts/export_summary.py` — exports V̄_S, σ²_tot, A+/A−, A_pol/A_nonpol, MPI, and related statistics from logs and CSVs
 - `tests/test_platform_support.py` — unit tests for Windows/macOS/Linux executable names, `.bat`/`.sh` generation, quoting, deck line endings, and launcher dispatch
 
-## Requirements
+## Prerequisites — install these before the first run
 
-- Multiwfn (with `settings.ini`; must accept a wavefunction file from the command line)
-- VMD: use the bundled `bin/vmd` wrapper rather than the bare `vmd_LINUXAMD64` binary (otherwise `materials.dat` may be missing and glass materials degrade)
-- Tachyon: the `tachyon_LINUXAMD64` bundled with VMD, or the equivalent binary for your platform
-- Python 3 with `numpy` / `matplotlib` / `Pillow`
+Four things must already be installed; nothing is bundled with this skill and nothing needs to be compiled.
+
+| # | Software | What it does here | Where to get it | Notes |
+|---|---|---|---|---|
+| 1 | **Multiwfn** (tested with 2026.11.26) | computes the ESP on the 0.001 a.u. isosurface, locates extrema, integrates area per ESP interval, exports cubes/PDB | http://sobereva.com/multiwfn (free for academic use, registration required) | Keep `settings.ini` next to the binary — the script copies it into `work/`. Linux builds ship both `Multiwfn` (GUI) and `Multiwfn_noGUI`; either works, `noGUI` is safer on headless machines. |
+| 2 | **VMD** (tested with 1.9.3) | loads the cube + molecule and ray-traces the surface with Tachyon | https://www.ks.uiuc.edu/Research/vmd/ (free for academic use, registration required) | Pass the **wrapper script**, not the raw binary: `bin/vmd` on Linux, `VMD.app/Contents/MacOS/VMD` on macOS, `vmd.exe`/`vmdconsole.bat` on Windows. The wrapper sets `VMDDIR`/`TCL_LIBRARY`; without it `materials.dat` is not found and the glass surface degrades into an opaque blob. |
+| 3 | **Tachyon** | the ray tracer VMD calls to produce the image | **already included in VMD** — no separate install | `lib/vmd/tachyon_LINUXAMD64` (Linux), `tachyon_WIN32.exe` (Windows), `Contents/vmd/tachyon_MACOSXARM64` (macOS). If `--tachyon` is omitted the script looks next to VMD and in `lib/vmd` / the macOS app bundle. |
+| 4 | **Python ≥ 3.9** (tested with 3.12) + `numpy`, `matplotlib`, `Pillow` | extrema callouts, the area-distribution histogram, panel compositing, CSV/summary export | https://www.python.org/ or any conda distribution | `python -m pip install numpy matplotlib Pillow` |
+
+Optional: **ImageMagick** — only if you skip Pillow. The post-annotation and histogram steps need Pillow, so it is normally not required.
+
+Nothing is installed automatically. If a binary is missing the script stops and tells you which flag to pass (`--multiwfn`, `--vmd`, `--tachyon`); it never edits `PATH`, Conda, or shell profiles.
+
+### Expected binary names per platform
+
+| Role | Linux | Windows | macOS |
+|---|---|---|---|
+| Multiwfn | `Multiwfn`, `Multiwfn_noGUI` | `Multiwfn.exe` | `Multiwfn`, `Multiwfn_noGUI` |
+| VMD | `vmd` (wrapper) | `vmd.exe`, `vmdconsole.bat`, `vmd.bat` | `vmd`, `VMD.app/Contents/MacOS/VMD` |
+| Tachyon | `tachyon_LINUXAMD64` | `tachyon_WIN32.exe`, `tachyon_WIN32_SSE2.exe` | `tachyon_MACOSXARM64`, `tachyon_MACOSX64` |
+
+`--multiwfn`, `--vmd`, and `--tachyon` accept either an executable or an installation directory (a directory is searched for the names above). Anything not passed is looked up on `PATH` first, so if all three are on `PATH` the flags can be omitted.
+
+### Check the installation
+
+```bash
+command -v Multiwfn vmd tachyon_LINUXAMD64      # Linux; on macOS/Windows just start the GUI once
+python -c "import numpy, matplotlib, PIL; print('python deps ok')"
+```
+
+Then a minimal smoke test that exercises all four pieces (it refuses to overwrite, so use a fresh directory):
+
+```bash
+python scripts/esp_workflow.py INPUT.fchk --output-dir smoke_test --style iso --extrema
+```
+
+A `smoke_test/` containing `INPUT_ESP_iso.tif` and `INPUT_ESP_extrema.csv`, with `work/manifest.json` recording the resolved `executables` (Multiwfn, VMD, Tachyon), means the toolchain is complete.
 
 ## Windows and macOS
 

@@ -13,11 +13,11 @@
 
 The input must be a file that Multiwfn can read and that contains wavefunction information, such as `.fch/.fchk`, `.molden`, `.wfn`, or `.wfx`. Coordinate-only files such as `.xyz` or `.pdb` cannot be used for wavefunction-based ESP calculations.
 
-Prepare the following executables; when they are not on `PATH`, pass absolute paths as arguments:
+Prepare the following executables; when they are not on `PATH`, pass absolute paths as arguments (see README.md for versions tested, download links, and the expected binary name per platform):
 
 - `--multiwfn`: Multiwfn.
-- `--vmd`: VMD.
-- `--tachyon`: the `tachyon_LINUXAMD64` bundled with VMD, or the corresponding Tachyon executable for the current platform.
+- `--vmd`: VMD — pass the wrapper (`bin/vmd`, `VMD.app/Contents/MacOS/VMD`, `vmdconsole.bat`), not the raw rendering binary.
+- `--tachyon`: the Tachyon bundled with VMD (`lib/vmd/tachyon_LINUXAMD64`, `tachyon_WIN32.exe`, `Contents/vmd/tachyon_MACOSXARM64`); it is found automatically when the flag is omitted.
 
 Use a Python installation with `matplotlib` and `Pillow`. `--histogram` and `--post-annotate` require both libraries; for plain VMD rendering that only converts BMP to **300 ppi TIFF**, ImageMagick can replace Pillow.
 

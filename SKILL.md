@@ -36,7 +36,7 @@ python scripts/esp_workflow.py INPUT.fchk --output-dir RESULT --style iso --unit
 ## Workflow
 
 1. Confirm that the input contains wavefunction information. Coordinate-only files such as `.xyz` and `.pdb` cannot be used for wavefunction-based ESP calculations.
-2. Locate `Multiwfn`, `vmd`, and `tachyon_LINUXAMD64`. If they are not on `PATH`, pass absolute paths explicitly; do not modify Conda or shell configuration.
+2. Locate `Multiwfn`, `vmd`, and `tachyon_LINUXAMD64`. If they are not on `PATH`, pass absolute paths explicitly; do not modify Conda or shell configuration. README.md lists the prerequisites to install first (versions tested, download links, expected binary names per platform) — check it before concluding a binary is missing.
    When a wrapper script exists, **always pass the wrapper** (for example `atoms/bin/vmd`) instead of the bare `vmd_LINUXAMD64`. The wrapper sets `VMDDIR`/`TCL_LIBRARY`/`LD_LIBRARY_PATH`; otherwise `materials.dat` fails to load and GlassBubble degrades into an opaque surface.
    On Windows the defaults are `Multiwfn.exe`, `vmd.exe` (or a `vmdconsole.bat`/`vmd.bat` wrapper), and `tachyon_WIN32.exe`; on macOS they are `Multiwfn`, `vmd`, and `tachyon_MACOSXARM64`/`tachyon_MACOSX64`. With `--engine auto` the script generates and runs a `.bat` file on Windows and a `.sh` file on macOS, both modelled on Multiwfn's `examples/drawESP` scripts.
 3. Choose a style: `iso2` (GlassBubble), `iso` (EdgyGlass), or `pt` (surface vertices).

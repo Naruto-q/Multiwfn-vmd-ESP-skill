@@ -163,6 +163,21 @@ class MacOSHelpersTest(unittest.TestCase):
                 wf.run_multiwfn(work, "/opt/Multiwfn", "1.fchk", "deck.txt", "ESPiso.log")
             run.assert_called_once_with(["sh", "deck.sh"], work, "ESPiso.log")
 
+    def test_tachyon_lookup_inside_macos_bundle(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            contents = Path(tmp) / "VMD.app" / "Contents"
+            vmd = contents / "MacOS" / "VMD"
+            tachyon = contents / "vmd" / "tachyon_MACOSXARM64"
+            vmd.parent.mkdir(parents=True)
+            tachyon.parent.mkdir(parents=True)
+            vmd.write_text("stub")
+            tachyon.write_text("stub")
+            with mock.patch.object(wf, "IS_WINDOWS", False), mock.patch.object(wf, "IS_MACOS", True), \
+                    mock.patch.object(wf.shutil, "which", return_value=None):
+                self.assertIn(tachyon, wf._tachyon_siblings(str(vmd)))
+                self.assertEqual(wf.resolve_executable(None, "tachyon", search_from=str(vmd)),
+                                 str(tachyon.resolve()))
+
     def test_deck_uses_lf_on_macos(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             deck = Path(tmp) / "deck.txt"

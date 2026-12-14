@@ -136,12 +136,15 @@ def _candidate_paths(raw: Path) -> list[Path]:
 
 
 def _tachyon_siblings(vmd: str) -> list[Path]:
-    """Look for Tachyon next to VMD (Windows) or in VMD's lib/vmd (Linux wrappers)."""
+    """Look for Tachyon next to VMD, in its lib/vmd, or in a macOS .app bundle."""
     vmd_path = Path(vmd).expanduser().resolve()
     roots = [
         vmd_path.parent,
         vmd_path.parent.parent / "lib" / "vmd",
         vmd_path.parent / "lib" / "vmd",
+        # macOS bundle layout: VMD.app/Contents/MacOS/VMD + VMD.app/Contents/vmd/tachyon_*
+        vmd_path.parent.parent / "vmd",
+        vmd_path.parent.parent / "Resources" / "vmd",
     ]
     seen: set[Path] = set()
     candidates: list[Path] = []
@@ -1038,6 +1041,7 @@ def main() -> None:
         "surface_spacing_bohr": args.spacing, "unit": UNITS[args.unit]["label"],
         "engine": args.engine, "engine_effective": resolve_engine(args.engine),
         "platform": platform_key(),
+        "executables": {"multiwfn": multiwfn, "vmd": vmd, "tachyon": tachyon},
         "image_format": IMAGE_FORMAT, "image_dpi": IMAGE_DPI, "image_compression": IMAGE_COMPRESSION,
         "color_range": [color_low, color_high], "colorbar_style": args.colorbar_style,
         "render_threads": args.render_threads,
